@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>视频合成（免安装版）</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "@ffmpeg/ffmpeg": "./ffmpeg-esm/index.js",
+      "@ffmpeg/util": "https://esm.sh/@ffmpeg/util@0.12.1"
+    }
+  }
+  </script>
+  <style>
+    *,*::before,*::after{box-sizing:border-box;}
+    body{margin:0;min-height:100vh;font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:linear-gradient(145deg,#1a1a2e 0%,#16213e 50%,#0f3460 100%);color:#e8e8e8;}
+    .app{max-width:560px;margin:0 auto;padding:2rem 1.5rem;}
+    .header{text-align:center;margin-bottom:2rem;}
+    .header h1{margin:0 0 0.5rem;font-size:1.75rem;font-weight:700;background:linear-gradient(90deg,#e94560,#ff6b6b);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;}
+    .subtitle{margin:0;font-size:0.95rem;color:#a0a0a0;}
+    .main{background:rgba(255,255,255,0.05);border-radius:16px;padding:1.5rem;border:1px solid rgba(255,255,255,0.08);}
+    .upload-section{text-align:center;padding:1rem 0;}
+    .file-label{cursor:pointer;display:inline-block;}
+    .file-button{display:inline-block;padding:0.75rem 1.5rem;background:linear-gradient(135deg,#e94560,#c73e54);color:#fff;border-radius:10px;font-weight:600;transition:transform 0.15s,box-shadow 0.15s;}
+    .file-button:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(233,69,96,0.4);}
+    .hint{margin:0.75rem 0 0;font-size:0.85rem;color:#888;}
+    .list-section h2{margin:0 0 1rem;font-size:1rem;font-weight:600;}
+    .order-hint{font-weight:400;color:#888;font-size:0.85rem;}
+    .video-list{list-style:none;margin:0 0 1.25rem;padding:0;}
+    .video-list li{display:flex;align-items:center;gap:0.75rem;padding:0.6rem 0.75rem;margin-bottom:0.5rem;background:rgba(0,0,0,0.25);border-radius:10px;cursor:grab;border:1px solid transparent;}
+    .video-list li:hover{background:rgba(0,0,0,0.35);}
+    .video-list li.dragging{opacity:0.6;cursor:grabbing;border-color:#e94560;}
+    .video-list li .index{flex-shrink:0;width:1.5rem;height:1.5rem;background:#e94560;color:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:0.8rem;font-weight:600;}
+    .video-list li .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.9rem;}
+    .actions{display:flex;justify-content:center;}
+    .btn{display:inline-flex;align-items:center;justify-content:center;padding:0.75rem 1.75rem;font-size:1rem;font-weight:600;border:none;border-radius:10px;cursor:pointer;text-decoration:none;transition:transform 0.15s,box-shadow 0.15s;}
+    .btn:disabled{opacity:0.5;cursor:not-allowed;transform:none;}
+    .btn-merge{background:linear-gradient(135deg,#0f3460,#1a1a2e);color:#e8e8e8;border:2px solid #e94560;}
+    .btn-merge:not(:disabled):hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(233,69,96,0.3);}
+    .btn-download{background:linear-gradient(135deg,#00b894,#00cec9);color:#fff;}
+    .btn-download:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(0,206,201,0.4);}
+    .progress-section{padding:1rem 0;}
+    .progress-section .status{margin:0 0 0.75rem;font-size:0.95rem;color:#b0b0b0;}
+    .progress-bar{height:8px;background:rgba(0,0,0,0.3);border-radius:4px;overflow:hidden;}
+    .progress-fill{height:100%;width:0%;background:linear-gradient(90deg,#e94560,#ff6b6b);border-radius:4px;transition:width 0.2s ease;}
+    .result-section{text-align:center;padding:1rem 0;}
+    .result-section .success{margin:0 0 1rem;font-size:1.1rem;color:#00b894;}
+    .error-section{padding:1rem;background:rgba(233,69,96,0.15);border-radius:10px;border:1px solid rgba(233,69,96,0.3);}
+    .error-msg{margin:0;color:#ff6b6b;font-size:0.9rem;}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <h1>视频合成</h1>
+      <p class="subtitle">选择多段视频，调整顺序后合并为一个文件</p>
+    </header>
+    <main class="main">
+      <section class="upload-section">
+        <label class="file-label">
+          <input type="file" id="fileInput" accept="video/*" multiple hidden />
+          <span class="file-button">选择视频文件</span>
+        </label>
+        <p class="hint">支持多选，合并前可拖拽调整顺序。</p>
+      </section>
+      <section class="list-section" id="listSection" hidden>
+        <h2>视频列表 <span class="order-hint">（拖拽可调整顺序）</span></h2>
+        <ul class="video-list" id="videoList"></ul>
+        <div class="actions">
+          <button type="button" class="btn btn-merge" id="mergeBtn" disabled>开始合并</button>
+        </div>
+      </section>
+      <section class="progress-section" id="progressSection" hidden>
+        <p class="status" id="statusText">准备中…</p>
+        <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+      </section>
+      <section class="result-section" id="resultSection" hidden>
+        <p class="success">合并完成</p>
+        <a id="downloadLink" class="btn btn-download" download="merged.mp4">下载视频</a>
+      </section>
+      <section class="error-section" id="errorSection" hidden>
+        <p class="error-msg" id="errorMsg"></p>
+      </section>
+    </main>
+  </div>
+  <script type="module">
+    import { FFmpeg } from '@ffmpeg/ffmpeg';
+    import { toBlobURL, fetchFile } from '@ffmpeg/util';
+
+    const fileInput = document.getElementById('fileInput');
+    const listSection = document.getElementById('listSection');
+    const videoList = document.getElementById('videoList');
+    const mergeBtn = document.getElementById('mergeBtn');
+    const progressSection = document.getElementById('progressSection');
+    const statusText = document.getElementById('statusText');
+    const progressFill = document.getElementById('progressFill');
+    const resultSection = document.getElementById('resultSection');
+    const downloadLink = document.getElementById('downloadLink');
+    const errorSection = document.getElementById('errorSection');
+    const errorMsg = document.getElementById('errorMsg');
+
+    let files = [];
+    let ffmpeg = null;
+    let ffmpegLoaded = false;
+
+    function showError(msg) {
+      errorSection.hidden = false;
+      errorMsg.textContent = msg;
+    }
+    function hideError() { errorSection.hidden = true; }
+    function setProgress(percent, text) {
+      progressFill.style.width = Math.min(100, percent) + '%';
+      if (text) statusText.textContent = text;
+    }
+
+    function renderList() {
+      videoList.innerHTML = '';
+      files.forEach((file, i) => {
+        const li = document.createElement('li');
+        li.draggable = true;
+        li.dataset.index = i;
+        li.innerHTML = '<span class="index">' + (i + 1) + '</span><span class="name" title="' + file.name + '">' + file.name + '</span>';
+        li.addEventListener('dragstart', onDragStart);
+        li.addEventListener('dragover', onDragOver);
+        li.addEventListener('drop', onDrop);
+        li.addEventListener('dragend', onDragEnd);
+        videoList.appendChild(li);
+      });
+      mergeBtn.disabled = files.length < 2;
+    }
+    let draggedIndex = null;
+    function onDragStart(e) {
+      draggedIndex = parseInt(e.currentTarget.dataset.index, 10);
+      e.currentTarget.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', draggedIndex);
+    }
+    function onDragOver(e) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }
+    function onDrop(e) {
+      e.preventDefault();
+      const targetIndex = parseInt(e.currentTarget.dataset.index, 10);
+      if (draggedIndex === null || draggedIndex === targetIndex) return;
+      const item = files.splice(draggedIndex, 1)[0];
+      files.splice(targetIndex, 0, item);
+      renderList();
+    }
+    function onDragEnd(e) {
+      e.currentTarget.classList.remove('dragging');
+      draggedIndex = null;
+    }
+
+    fileInput.addEventListener('change', () => {
+      const chosen = Array.from(fileInput.files || []);
+      if (chosen.length === 0) return;
+      files = chosen;
+      fileInput.value = '';
+      listSection.hidden = false;
+      resultSection.hidden = true;
+      hideError();
+      renderList();
+    });
+
+    async function loadFFmpeg() {
+      if (ffmpegLoaded) return;
+      setProgress(0, '正在加载 FFmpeg…');
+      ffmpeg = new FFmpeg();
+      var coreBase = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.9/dist/esm/';
+      await ffmpeg.load({
+        coreURL: await toBlobURL(coreBase + 'ffmpeg-core.js', 'text/javascript'),
+        wasmURL: await toBlobURL(coreBase + 'ffmpeg-core.wasm', 'application/wasm'),
+      });
+      ffmpegLoaded = true;
+      setProgress(5, 'FFmpeg 已就绪');
+    }
+
+    mergeBtn.addEventListener('click', async () => {
+      if (files.length < 2) return;
+      hideError();
+      listSection.hidden = true;
+      resultSection.hidden = true;
+      progressSection.hidden = false;
+      setProgress(0, '准备中…');
+      try {
+        await loadFFmpeg();
+        const listLines = [];
+        setProgress(10, '正在读取视频文件…');
+        for (let i = 0; i < files.length; i++) {
+          const name = 'input' + i + '.mp4';
+          const data = await fetchFile(files[i]);
+          await ffmpeg.writeFile(name, data);
+          listLines.push("file '" + name + "'");
+          setProgress(10 + (60 * (i + 1)) / files.length, '已写入 ' + (i + 1) + '/' + files.length + ' 个文件');
+        }
+        const listContent = listLines.join('\n');
+        await ffmpeg.writeFile('list.txt', new TextEncoder().encode(listContent));
+        ffmpeg.on('progress', ({ progress }) => {
+          setProgress(70 + progress * 30, '合并中… ' + (progress * 100).toFixed(0) + '%');
+        });
+        setProgress(70, '正在合并…');
+        await ffmpeg.exec(['-f', 'concat', '-safe', '0', '-i', 'list.txt', '-c', 'copy', 'output.mp4']);
+        setProgress(100, '合并完成');
+        const output = await ffmpeg.readFile('output.mp4');
+        const blob = new Blob([output.buffer], { type: 'video/mp4' });
+        const url = URL.createObjectURL(blob);
+        downloadLink.href = url;
+        downloadLink.download = 'merged.mp4';
+        progressSection.hidden = true;
+        resultSection.hidden = false;
+        files = [];
+        listSection.hidden = true;
+      } catch (err) {
+        console.error(err);
+        showError(err && err.message ? err.message : '合并失败，请重试。');
+        progressSection.hidden = true;
+        listSection.hidden = false;
+      }
+    });
+  </script>
+</body>
+</html>
